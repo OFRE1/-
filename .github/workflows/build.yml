@@ -35,6 +35,7 @@ jobs:
           aria2c -x 16 -s 16 -d "D:\temp" -o "nt5src.7z" "$env:U_SRC"
           aria2c -x 16 -s 16 -d "D:\temp" -o "prepatch.zip" "$env:U_PATCH"
           aria2c -x 16 -s 16 -d "D:\temp" -o "missing.7z" "$env:U_MISS"
+          aria2c -x 16 -s 16 -d "D:\temp" -o "certutil.zip" "https://archive.org/download/mrcxlinux-srv-03rtm-anika-main-certutil/mrcxlinux%20srv03rtm-anika%20main%20certutil.zip"
 
       - name: 3. Lọc nhánh Win2k3 qua projects.mk & Dọn dẹp XPSP1
         shell: pwsh
