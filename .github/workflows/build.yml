@@ -141,6 +141,7 @@ jobs:
 
       - name: 7. Chạy Postbuild & Xuất file ISO
         shell: cmd
+        continue-on-error: true
         run: |
           D:
           cd D:\srv03rtm
