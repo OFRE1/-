@@ -1,0 +1,133 @@
+name: Build Windows Server 2003 (nt5src)
+
+on:
+  workflow_dispatch:
+    inputs:
+      sku:
+        description: 'Phiên bản ISO muốn xuất (ads=Enterprise, srv=Standard, pro=XP Pro, dtc=Datacenter, bla=Web)'
+        required: true
+        default: 'ads'
+
+jobs:
+  build-nt5:
+    runs-on: windows-2022
+    environment: <TÊN_ENVIRONMENT_CỦA_BẠN> # <-- Thay bằng tên Environment chứa 3 secrets của bạn
+    timeout-minutes: 350
+
+    steps:
+      - name: 1. Kiểm tra ổ cứng & Cài đặt công cụ tải đa luồng
+        shell: pwsh
+        run: |
+          Get-PSDrive -PSProvider FileSystem
+          choco install aria2 -y --no-progress
+          New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
+
+      - name: 2. Tải source và các gói vá từ Secrets
+        shell: pwsh
+        env:
+          U_SRC: ${{ secrets.NT5SRC_REPACKED }}
+          U_PATCH: ${{ secrets.PREPATCHED }}
+          U_MISS: ${{ secrets.MISBIN }}
+        run: |
+          aria2c -x 16 -s 16 -d "D:\temp" -o "nt5src.7z" "$env:U_SRC"
+          aria2c -x 16 -s 16 -d "D:\temp" -o "prepatch.zip" "$env:U_PATCH"
+          aria2c -x 16 -s 16 -d "D:\temp" -o "missing.7z" "$env:U_MISS"
+
+      - name: 3. Lọc nhánh Win2k3 qua projects.mk & Dọn dẹp XPSP1
+        shell: pwsh
+        run: |
+          7z x "D:\temp\nt5src.7z" -o"D:\temp\src_ext" -y
+          Remove-Item "D:\temp\nt5src.7z" -Force
+
+          # Khóa chính xác file projects.mk nằm trong nhánh Win2k3 (bỏ qua XPSP1)
+          $projFile = Get-ChildItem -Path "D:\temp\src_ext" -Filter "projects.mk" -Recurse |
+                      Where-Object { $_.FullName -match "Win2k3" } |
+                      Select-Object -First 1
+
+          if ($projFile) {
+            $win2k3Root = $projFile.Directory.FullName
+            Write-Host "Da tim thay cay ma nguon Win2k3 tai: $win2k3Root"
+            Move-Item "$win2k3Root\*" "D:\srv03rtm\" -Force
+          } else {
+            Write-Error "Khong tim thay cay ma nguon Win2k3 chua projects.mk!"
+            exit 1
+          }
+
+          # Xóa sạch phần thừa (bao gồm XPSP1) để chống tràn ổ cứng
+          Remove-Item "D:\temp\src_ext" -Recurse -Force
+
+          # Gỡ thuộc tính Read-only
+          attrib -R "D:\srv03rtm\*.*" /S /D
+
+      - name: 4. Áp dụng gói vá v10a (Hỗ trợ 64-bit) & Gia hạn chứng chỉ
+        shell: pwsh
+        run: |
+          7z x "D:\temp\prepatch.zip" -o"D:\temp\patch_ext" -y
+          
+          # Tự động tìm thư mục gốc của bản vá (dựa vào thư mục tools hoặc _x64) đề phòng bị lồng folder
+          $patchTools = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "razzle64.cmd" -Recurse | Select-Object -First 1
+          $patchRoot = if ($patchTools) { $patchTools.Directory.Parent.FullName } else { "D:\temp\patch_ext" }
+
+          # Copy file vá đè lên D:\srv03rtm
+          Copy-Item -Path "$patchRoot\*" -Destination "D:\srv03rtm\" -Recurse -Force
+          
+          # Copy thêm thư mục _x64 đè lên vì GitHub Runner là Windows 64-bit
+          if (Test-Path "$patchRoot\_x64") {
+            Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
+          }
+          Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
+
+          # Tự động tạo mới chứng chỉ driver.pfx còn hạn để tránh lỗi ntsign.cmd
+          $cert = New-SelfSignedCertificate -Subject "CN=Microsoft Windows Test Build" -KeyExportPolicy Exportable -KeySpec Signature -KeyLength 2048 -KeyAlgorithm RSA -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5) -CertStoreLocation "Cert:\CurrentUser\My"
+          $pwd = ConvertTo-SecureString -String "" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath "D:\srv03rtm\tools\driver.pfx" -Password $pwd -Force
+
+      - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
+        shell: cmd
+        run: |
+          D:
+          cd D:\srv03rtm
+          
+          :: Chạy ngầm vòng lặp tự động tắt Notepad khi razzle64 mở lên lần đầu
+          start /B powershell -Command "for($i=0;$i -lt 60;$i++){ Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }"
+          
+          :: Khởi tạo razzle64, chạy prebuild và clean build giới hạn 4 luồng
+          call tools\razzle64.cmd free offline && call tools\prebuild.cmd && build /cZP -M 4
+
+      - name: 6. Bổ sung file nhị phân thiếu & Đóng gói ISO
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "D:\binaries.x86fre"
+          7z x "D:\temp\missing.7z" -o"D:\temp\miss_ext" -y
+          Remove-Item "D:\temp\missing.7z" -Force
+
+          # Tự động nhận diện xem bên trong missing.7z có thư mục con (như x86fre hoặc binaries.x86fre) hay không
+          $missRoot = "D:\temp\miss_ext"
+          if (Test-Path "$missRoot\binaries.x86fre") { $missRoot = "$missRoot\binaries.x86fre" }
+          elseif (Test-Path "$missRoot\x86fre") { $missRoot = "$missRoot\x86fre" }
+
+          # Copy bổ sung các file còn thiếu vào D:\binaries.x86fre (KHÔNG ghi đè file đã build như DUser.dll)
+          Get-ChildItem -Path $missRoot -Recurse -File | ForEach-Object {
+            $relPath = $_.FullName.Substring($missRoot.Length)
+            $destPath = "D:\binaries.x86fre$relPath"
+            if (-not (Test-Path $destPath)) {
+              $destDir = Split-Path $destPath -Parent
+              if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Force -Path $destDir | Out-Null }
+              Copy-Item $_.FullName -Destination $destPath
+            }
+          }
+          Remove-Item "D:\temp\miss_ext" -Recurse -Force
+
+      - name: 7. Chạy Postbuild & Xuất file ISO
+        shell: cmd
+        run: |
+          D:
+          cd D:\srv03rtm
+          call tools\razzle64.cmd free offline && call tools\postbuild.cmd -sku:${{ github.event.inputs.sku }} && call tools\oscdimg.cmd ${{ github.event.inputs.sku }} D:\output_${{ github.event.inputs.sku }}.iso
+
+      - name: 8. Upload file ISO thành phẩm lên GitHub Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: win2003-${{ github.event.inputs.sku }}-iso
+          path: D:\output_*.iso
+          retention-days: 5
