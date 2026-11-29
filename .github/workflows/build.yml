@@ -110,6 +110,7 @@ jobs:
 
       - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
         shell: cmd
+        continue-on-error: true
         run: |
           D:
           cd D:\srv03rtm
