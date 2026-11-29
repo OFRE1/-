@@ -11,7 +11,7 @@ on:
 jobs:
   build-nt5:
     runs-on: windows-2022
-    environment: <TÊN_ENVIRONMENT_CỦA_BẠN> # <-- Thay bằng tên Environment chứa 3 secrets của bạn
+    environment: ummmmm # <-- Thay bằng tên Environment chứa 3 secrets của bạn
     timeout-minutes: 350
 
     steps:
