@@ -11,21 +11,18 @@ on:
 jobs:
   build-nt5:
     runs-on: windows-2022
-    environment: ummmmm # <-- Thay bằng tên Environment chứa 3 secrets của bạn
+    environment: ummmmmm
     timeout-minutes: 350
 
     steps:
-
       - name: 1. Kiểm tra ổ cứng & Cài đặt công cụ tải đa luồng
         shell: pwsh
         run: |
           Get-PSDrive -PSProvider FileSystem
-          choco install aria2 openssl.light git -y --no-progress
-
+          choco install aria2 -y --no-progress
           New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
-          cmd /c echo Processor : %NUMBER_OF_PROCESSORS%
 
-      - name: 2. Tải source và các gói vá từ Secrets
+      - name: 2. Tải source, gói vá và certutil
         shell: pwsh
         env:
           U_SRC: ${{ secrets.NT5SRC_REPACKED }}
@@ -37,13 +34,13 @@ jobs:
           aria2c -x 16 -s 16 -d "D:\temp" -o "missing.7z" "$env:U_MISS"
           aria2c -x 16 -s 16 -d "D:\temp" -o "certutil.zip" "https://archive.org/download/mrcxlinux-srv-03rtm-anika-main-certutil/mrcxlinux%20srv03rtm-anika%20main%20certutil.zip"
 
-      - name: 3. Lọc nhánh Win2k3 qua projects.mk & Dọn dẹp XPSP1
+      - name: 3. Lọc nhánh Win2k3 qua project.mk & Dọn dẹp XPSP1
         shell: pwsh
         run: |
           7z x "D:\temp\nt5src.7z" -o"D:\temp\src_ext" -y
           Remove-Item "D:\temp\nt5src.7z" -Force
 
-          # Khóa chính xác file projects.mk nằm trong nhánh Win2k3 (bỏ qua XPSP1)
+          # Khóa chính xác file project.mk nằm trong nhánh Win2k3
           $projFile = Get-ChildItem -Path "D:\temp\src_ext" -Filter "project.mk" -Recurse |
                       Where-Object { $_.FullName -match "Win2k3" } |
                       Select-Object -First 1
@@ -53,91 +50,67 @@ jobs:
             Write-Host "Da tim thay cay ma nguon Win2k3 tai: $win2k3Root"
             Move-Item "$win2k3Root\*" "D:\srv03rtm\" -Force
           } else {
-            Write-Error "Khong tim thay cay ma nguon Win2k3 chua projects.mk!"
+            Write-Error "Khong tim thay cay ma nguon Win2k3 chua project.mk!"
             exit 1
           }
 
-          # Xóa sạch phần thừa (bao gồm XPSP1) để chống tràn ổ cứng
           Remove-Item "D:\temp\src_ext" -Recurse -Force
-
-          # Gỡ thuộc tính Read-only
           attrib -R "D:\srv03rtm\*.*" /S /D
 
-      - name: 4. Áp dụng gói vá v10a (Hỗ trợ 64-bit) & Gia hạn chứng chỉ
+      - name: 4. Vá v10a, tắt Timebomb & chạy win2k3-certutil
         shell: pwsh
         run: |
+          # 1. Giải nén và áp dụng gói vá prepatched_v10a
           7z x "D:\temp\prepatch.zip" -o"D:\temp\patch_ext" -y
-          
-          # Tự động tìm thư mục gốc của bản vá (dựa vào thư mục tools hoặc _x64) đề phòng bị lồng folder
           $patchTools = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "razzle64.cmd" -Recurse | Select-Object -First 1
           $patchRoot = if ($patchTools) { $patchTools.Directory.Parent.FullName } else { "D:\temp\patch_ext" }
-
-          # Copy file vá đè lên D:\srv03rtm
           Copy-Item -Path "$patchRoot\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          # Tắt timebomb vĩnh viễn (đặt DAYS=0 trong timebomb.cmd)
+          if (Test-Path "$patchRoot\_x64") {
+            Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
+          }
+          Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
+
+          # 2. Tắt timebomb vĩnh viễn (DAYS=0)
           (Get-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd") -replace 'set DAYS=\d+', 'set DAYS=0' | Set-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd"
 
-          
-          # Copy thêm thư mục _x64 đè lên vì GitHub Runner là Windows 64-bit
-          if (Test-Path "$patchRoot\_x64") {
-            Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          }
-          Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
+          # 3. Giải nén bộ certutil của bạn từ Archive.org
+          7z x "D:\temp\certutil.zip" -o"D:\temp\certutil" -y
+          Remove-Item "D:\temp\certutil.zip" -Force
 
-          # Tự động tạo mới chứng chỉ driver.pfx còn hạn để tránh lỗi ntsign.cmd
-          $cert = New-SelfSignedCertificate -Subject "CN=Microsoft Windows Test Build" -KeyExportPolicy Exportable -KeySpec Signature -KeyLength 2048 -KeyAlgorithm RSA -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5) -CertStoreLocation "Cert:\CurrentUser\My"
-          $pwd = ConvertTo-SecureString -String "" -Force -AsPlainText
-          Export-PfxCertificate -Cert $cert -FilePath "D:\srv03rtm\tools\driver.pfx" -Password $pwd -Force
-      - name: 4. Áp dụng gói vá v10a & Chạy win2k3-certutil
-        shell: pwsh
-        run: |
-          7z x "D:\temp\prepatch.zip" -o"D:\temp\patch_ext" -y
-          
-          $patchTools = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "razzle64.cmd" -Recurse | Select-Object -First 1
-          $patchRoot = if ($patchTools) { $patchTools.Directory.Parent.FullName } else { "D:\temp\patch_ext" }
-
-          Copy-Item -Path "$patchRoot\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          if (Test-Path "$patchRoot\_x64") {
-            Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          }
-          Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
-
-          New-Item -ItemType Directory -Force -Path "D:\temp\certutil\source", "D:\temp\certutil\config" | Out-Null
-          
+          # 4. Chạy generate.sh qua Git Bash
           $env:MSYS_NO_PATHCONV = "1"
           & "C:\Program Files\Git\bin\bash.exe" -c "cd /d/temp/certutil && sed -i 's/\r$//' generate.sh config/*.conf && chmod +x generate.sh && ./generate.sh"
 
+          # 5. Copy toàn bộ nội dung trong srv03rtm.certs đè ra tổng cây thư mục D:\srv03rtm
           Copy-Item -Path "D:\temp\certutil\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
 
+          # 6. Import đầy đủ 4 chứng chỉ vào kho chứng chỉ Windows của Runner
           certutil -addstore -f "Root" "D:\srv03rtm\tools\testroot.cer"
           certutil -addstore -f "CA" "D:\srv03rtm\tools\testpca.cer"
           certutil -addstore -f "CA" "D:\srv03rtm\tools\vbl03ca.cer"
+          certutil -f -p "" -importpfx "My" "D:\srv03rtm\tools\driver.pfx"
+
           Remove-Item "D:\temp\certutil" -Recurse -Force
+
       - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
         shell: cmd
         run: |
           D:
           cd D:\srv03rtm
-          
-          :: Chạy ngầm vòng lặp tự động tắt Notepad khi razzle64 mở lên lần đầu
           start /B powershell -Command "for($i=0;$i -lt 60;$i++){ Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }"
-          
-          :: Khởi tạo razzle64, chạy prebuild và clean build giới hạn 4 luồng
           call tools\razzle64.cmd free offline && call tools\prebuild.cmd && build /cZP -M 4
 
-      - name: 6. Bổ sung file nhị phân thiếu & Đóng gói ISO
+      - name: 6. Bổ sung file nhị phân thiếu
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "D:\binaries.x86fre"
           7z x "D:\temp\missing.7z" -o"D:\temp\miss_ext" -y
           Remove-Item "D:\temp\missing.7z" -Force
 
-          # Tự động nhận diện xem bên trong missing.7z có thư mục con (như x86fre hoặc binaries.x86fre) hay không
           $missRoot = "D:\temp\miss_ext"
           if (Test-Path "$missRoot\binaries.x86fre") { $missRoot = "$missRoot\binaries.x86fre" }
           elseif (Test-Path "$missRoot\x86fre") { $missRoot = "$missRoot\x86fre" }
 
-          # Copy bổ sung các file còn thiếu vào D:\binaries.x86fre (KHÔNG ghi đè file đã build như DUser.dll)
           Get-ChildItem -Path $missRoot -Recurse -File | ForEach-Object {
             $relPath = $_.FullName.Substring($missRoot.Length)
             $destPath = "D:\binaries.x86fre$relPath"
