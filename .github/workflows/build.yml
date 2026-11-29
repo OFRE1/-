@@ -19,7 +19,8 @@ jobs:
         shell: pwsh
         run: |
           Get-PSDrive -PSProvider FileSystem
-          choco install aria2 -y --no-progress
+          choco install aria2 openssl.light git -y --no-progress
+
           New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
 
       - name: 2. Tải source và các gói vá từ Secrets
@@ -81,7 +82,75 @@ jobs:
           $cert = New-SelfSignedCertificate -Subject "CN=Microsoft Windows Test Build" -KeyExportPolicy Exportable -KeySpec Signature -KeyLength 2048 -KeyAlgorithm RSA -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5) -CertStoreLocation "Cert:\CurrentUser\My"
           $pwd = ConvertTo-SecureString -String "" -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath "D:\srv03rtm\tools\driver.pfx" -Password $pwd -Force
+      - name: 4.5. Generate Test Certificates & Patch Source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
 
+          $root = "D:\srv03rtm"
+          $cert = "D:\temp\certutil"
+
+          # Tạo cấu trúc certutil
+          New-Item -ItemType Directory -Force -Path `
+            "$cert\source", "$cert\config" | Out-Null
+
+          # Copy 10 source files theo guide
+          $files = @(
+            "base/ntsetup/syssetup/crypto.c",
+            "base/win32/fusion/sxs/strongname.cpp",
+            "ds/security/cryptoapi/mincrypt/lib/vercert.cpp",
+            "ds/security/cryptoapi/pki/certstor/policy.cpp",
+            "ds/win32/ntcrypto/mincrypt/vercert.cpp",
+            "shell/shell32/defview.cpp",
+            "tools/checktestpca.cmd",
+            "tools/checktestroot.cmd",
+            "tools/postbuildscripts/crypto.cmd",
+            "windows/core/ntuser/kernel/server.c"
+          )
+
+          foreach ($file in $files) {
+            $src = Join-Path $root ($file -replace '/', '\')
+            $dst = Join-Path "$cert\source" ($file -replace '/', '-')
+
+            if (!(Test-Path $src)) {
+              throw "Missing source file: $src"
+            }
+
+            Copy-Item $src $dst -Force
+          }
+
+          # Copy certificate configuration
+          # Config files phải được cung cấp từ source certutil đã lưu trong repo.
+          Copy-Item "D:\temp\certutil-config\*" "$cert\config\" -Recurse -Force
+
+          # Generate
+          $bash = "$env:ProgramFiles\Git\bin\bash.exe"
+
+          & $bash -lc "cd /d/temp/certutil && ./generate.sh"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Certificate generation failed!"
+          }
+
+          # Merge generated files vào source tree
+          Copy-Item "$cert\srv03rtm.certs\*" `
+            -Destination $root -Recurse -Force
+
+          # Verify output
+          $required = @(
+            "$root\tools\testroot.cer",
+            "$root\tools\testpca.cer",
+            "$root\tools\vbl03ca.cer",
+            "$root\tools\driver.pfx"
+          )
+
+          foreach ($f in $required) {
+            if (!(Test-Path $f)) {
+              throw "Certificate output missing: $f"
+            }
+          }
+
+          Write-Host "Certificate generation completed."
       - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
         shell: cmd
         run: |
