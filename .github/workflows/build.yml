@@ -11,7 +11,7 @@ on:
 jobs:
   build-nt5:
     runs-on: windows-2022
-    environment: ummmmmm
+    environment: ummmmm
     timeout-minutes: 350
 
     steps:
