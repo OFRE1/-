@@ -23,6 +23,7 @@ jobs:
           choco install aria2 openssl.light git -y --no-progress
 
           New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
+          cmd /c echo Processor : %NUMBER_OF_PROCESSORS%
 
       - name: 2. Tải source và các gói vá từ Secrets
         shell: pwsh
