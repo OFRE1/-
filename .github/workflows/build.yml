@@ -15,14 +15,7 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - name: Check Github PC 🤣🤣🤣🤣🤣
-        shell: cmd
-        run: |
-          echo ===== Windows Version =====
-          cmd.exe /c ver
-          echo.
-          echo ===== OS Information =====
-          systeminfo | findstr /B /C:"OS Name" /C:"OS Version"
+
       - name: 1. Kiểm tra ổ cứng & Cài đặt công cụ tải đa luồng
         shell: pwsh
         run: |
@@ -49,7 +42,7 @@ jobs:
           Remove-Item "D:\temp\nt5src.7z" -Force
 
           # Khóa chính xác file projects.mk nằm trong nhánh Win2k3 (bỏ qua XPSP1)
-          $projFile = Get-ChildItem -Path "D:\temp\src_ext" -Filter "projects.mk" -Recurse |
+          $projFile = Get-ChildItem -Path "D:\temp\src_ext" -Filter "project.mk" -Recurse |
                       Where-Object { $_.FullName -match "Win2k3" } |
                       Select-Object -First 1
 
