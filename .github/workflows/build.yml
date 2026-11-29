@@ -57,34 +57,50 @@ jobs:
           Remove-Item "D:\temp\src_ext" -Recurse -Force
           attrib -R "D:\srv03rtm\*.*" /S /D
 
-      - name: 4. Vá v10a, tắt Timebomb & chạy win2k3-certutil
+      - name: 4. Vá v10a (khóa đúng thư mục gốc), tắt Timebomb & chạy certutil
         shell: pwsh
         run: |
-          # 1. Giải nén và áp dụng gói vá prepatched_v10a
+          # 1. Giải nén gói vá prepatched_v10a
           7z x "D:\temp\prepatch.zip" -o"D:\temp\patch_ext" -y
-          $patchTools = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "razzle64.cmd" -Recurse | Select-Object -First 1
-          $patchRoot = if ($patchTools) { $patchTools.Directory.Parent.FullName } else { "D:\temp\patch_ext" }
+          
+          # Tìm chính xác file prebuild.cmd bên trong gói vá để lấy đúng thư mục gốc
+          $prebuildFile = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "prebuild.cmd" -Recurse | Select-Object -First 1
+          if (-not $prebuildFile) {
+            Write-Error "Khong tim thay prebuild.cmd trong goi prepatch.zip! Kiem tra lai file PREPATCHED."
+            exit 1
+          }
+          $patchRoot = $prebuildFile.Directory.Parent.FullName
+          Write-Host "Da tim thay thu muc goc goi va tai: $patchRoot"
+
+          # Copy toàn bộ ruột gói vá đè thẳng vào D:\srv03rtm
           Copy-Item -Path "$patchRoot\*" -Destination "D:\srv03rtm\" -Recurse -Force
+          
+          # Copy thêm ruột thư mục _x64 đè lên D:\srv03rtm
           if (Test-Path "$patchRoot\_x64") {
             Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
           }
           Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
 
+          # Xác nhận prebuild.cmd đã nằm đúng vị trí
+          if (-not (Test-Path "D:\srv03rtm\tools\prebuild.cmd")) {
+            Write-Error "Loi: Van chua co D:\srv03rtm\tools\prebuild.cmd sau khi copy!"
+            exit 1
+          }
+
           # 2. Tắt timebomb vĩnh viễn (DAYS=0)
           (Get-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd") -replace 'set DAYS=\d+', 'set DAYS=0' | Set-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd"
 
-          # 3. Giải nén bộ certutil của bạn từ Archive.org
+          # 3. Giải nén & chạy generate.sh từ bộ certutil
           7z x "D:\temp\certutil.zip" -o"D:\temp\certutil" -y
           Remove-Item "D:\temp\certutil.zip" -Force
 
-          # 4. Chạy generate.sh qua Git Bash
           $env:MSYS_NO_PATHCONV = "1"
           & "C:\Program Files\Git\bin\bash.exe" -c "cd /d/temp/certutil && sed -i 's/\r$//' generate.sh config/*.conf && chmod +x generate.sh && ./generate.sh"
 
-          # 5. Copy toàn bộ nội dung trong srv03rtm.certs đè ra tổng cây thư mục D:\srv03rtm
+          # 4. Copy toàn bộ ruột srv03rtm.certs đè ra tổng cây thư mục D:\srv03rtm
           Copy-Item -Path "D:\temp\certutil\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
 
-          # 6. Import đầy đủ 4 chứng chỉ vào kho chứng chỉ Windows của Runner
+          # 5. Import đầy đủ 4 chứng chỉ vào kho chứng chỉ Windows
           certutil -addstore -f "Root" "D:\srv03rtm\tools\testroot.cer"
           certutil -addstore -f "CA" "D:\srv03rtm\tools\testpca.cer"
           certutil -addstore -f "CA" "D:\srv03rtm\tools\vbl03ca.cer"
