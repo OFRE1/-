@@ -21,7 +21,8 @@ jobs:
           Get-PSDrive -PSProvider FileSystem
           choco install aria2 -y --no-progress
           New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
-          date 11-11-2020
+          Set-Date -Date "2020-11-11"
+
 
       - name: 2. Tải source, gói vá và certutil
         shell: pwsh
