@@ -21,7 +21,7 @@ jobs:
           Get-PSDrive -PSProvider FileSystem
           choco install aria2 -y --no-progress
           New-Item -ItemType Directory -Force -Path "D:\temp", "D:\srv03rtm"
-          Set-Date -Date "2020-11-11"
+          
 
 
       - name: 2. Tải source, gói vá và certutil
@@ -35,7 +35,8 @@ jobs:
           aria2c -x 16 -s 16 -d "D:\temp" -o "prepatch.zip" "$env:U_PATCH"
           aria2c -x 16 -s 16 -d "D:\temp" -o "missing.7z" "$env:U_MISS"
           aria2c -x 16 -s 16 -d "D:\temp" -o "certutil.zip" "https://archive.org/download/mrcxlinux-srv-03rtm-anika-main-certutil/mrcxlinux%20srv03rtm-anika%20main%20certutil.zip"
-
+          Set-Date -Date "2020-11-11" 
+          
       - name: 3. Lọc nhánh Win2k3 qua project.mk & Dọn dẹp XPSP1
         shell: pwsh
         run: |
