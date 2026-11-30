@@ -100,6 +100,7 @@ jobs:
 
       - name: 4c. Copy đè chứng chỉ mới & Import vào LocalMachine
         shell: pwsh
+        continue-on-error: true
         run: |
           Copy-Item -Path "D:\temp\certutil\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
           Remove-Item "D:\temp\certutil", "D:\temp\certutil\srv03rtm.certs" -Recurse -Force
