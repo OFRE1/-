@@ -60,56 +60,55 @@ jobs:
           Remove-Item "D:\temp\src_ext" -Recurse -Force
           attrib -R "D:\srv03rtm\*.*" /S /D
 
-      - name: 4. Vá v10a (khóa đúng thư mục gốc), tắt Timebomb & chạy certutil
+      - name: 4. Vá v10a trước -> Vá chứng chỉ & Import LocalMachine sau
         shell: pwsh
         run: |
-          # 1. Giải nén gói vá prepatched_v10a
+          # === GIAI ĐOẠN 1: VÁ PREPATCHED V10A + _X64 TRƯỚC ===
           7z x "D:\temp\prepatch.zip" -o"D:\temp\patch_ext" -y
-          
-          # Tìm chính xác file prebuild.cmd bên trong gói vá để lấy đúng thư mục gốc
           $prebuildFile = Get-ChildItem -Path "D:\temp\patch_ext" -Filter "prebuild.cmd" -Recurse | Select-Object -First 1
           if (-not $prebuildFile) {
-            Write-Error "Khong tim thay prebuild.cmd trong goi prepatch.zip! Kiem tra lai file PREPATCHED."
+            Write-Error "Khong tim thay prebuild.cmd trong goi prepatch.zip!"
             exit 1
           }
           $patchRoot = $prebuildFile.Directory.Parent.FullName
-          Write-Host "Da tim thay thu muc goc goi va tai: $patchRoot"
 
-          # Copy toàn bộ ruột gói vá đè thẳng vào D:\srv03rtm
           Copy-Item -Path "$patchRoot\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          
-          # Copy thêm ruột thư mục _x64 đè lên D:\srv03rtm
           if (Test-Path "$patchRoot\_x64") {
             Copy-Item -Path "$patchRoot\_x64\*" -Destination "D:\srv03rtm\" -Recurse -Force
           }
           Remove-Item "D:\temp\prepatch.zip", "D:\temp\patch_ext" -Recurse -Force
 
-          # Xác nhận prebuild.cmd đã nằm đúng vị trí
-          if (-not (Test-Path "D:\srv03rtm\tools\prebuild.cmd")) {
-            Write-Error "Loi: Van chua co D:\srv03rtm\tools\prebuild.cmd sau khi copy!"
-            exit 1
-          }
-
-          # 2. Tắt timebomb vĩnh viễn (DAYS=0)
+          # Tắt timebomb vĩnh viễn (DAYS=0)
           (Get-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd") -replace 'set DAYS=\d+', 'set DAYS=0' | Set-Content "D:\srv03rtm\tools\postbuildscripts\timebomb.cmd"
 
-          # 3. Giải nén & chạy generate.sh từ bộ certutil
+          # === GIAI ĐOẠN 2: VÁ CHỨNG CHỈ (CERTUTIL) ĐÈ LÊN SAU ===
           7z x "D:\temp\certutil.zip" -o"D:\temp\certutil" -y
           Remove-Item "D:\temp\certutil.zip" -Force
 
           $env:MSYS_NO_PATHCONV = "1"
           & "C:\Program Files\Git\bin\bash.exe" -c "cd /d/temp/certutil && sed -i 's/\r$//' generate.sh config/*.conf && chmod +x generate.sh && ./generate.sh"
 
-          # 4. Copy toàn bộ ruột srv03rtm.certs đè ra tổng cây thư mục D:\srv03rtm
+          if (-not (Test-Path "D:\temp\certutil\srv03rtm.certs\tools\driver.pfx")) {
+            Write-Error "Loi: generate.sh chua tao ra srv03rtm.certs\tools\driver.pfx!"
+            exit 1
+          }
+
+          # Copy đè bộ chứng chỉ và 10 file nguồn mới lên trên gói v10a
           Copy-Item -Path "D:\temp\certutil\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
-
-          # 5. Import đầy đủ 4 chứng chỉ vào kho chứng chỉ Windows
-          certutil -addstore -f "Root" "D:\srv03rtm\tools\testroot.cer"
-          certutil -addstore -f "CA" "D:\srv03rtm\tools\testpca.cer"
-          certutil -addstore -f "CA" "D:\srv03rtm\tools\vbl03ca.cer"
-          certutil -f -p "" -importpfx "My" "D:\srv03rtm\tools\driver.pfx"
-
           Remove-Item "D:\temp\certutil" -Recurse -Force
+
+          # === GIAI ĐOẠN 3: IMPORT VÀO LOCALMACHINE & KHÓA LỆNH CŨ ===
+          Import-Certificate -FilePath "D:\srv03rtm\tools\testroot.cer" -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
+          Import-Certificate -FilePath "D:\srv03rtm\tools\testpca.cer"  -CertStoreLocation "Cert:\LocalMachine\CA"   | Out-Null
+          Import-Certificate -FilePath "D:\srv03rtm\tools\vbl03ca.cer"  -CertStoreLocation "Cert:\LocalMachine\CA"   | Out-Null
+
+          $emptyPwd = [securestring]::new()
+          $pfxCert = Import-PfxCertificate -FilePath "D:\srv03rtm\tools\driver.pfx" -CertStoreLocation "Cert:\LocalMachine\My" -Password $emptyPwd -Exportable
+
+          # Chặn prebuild.cmd gọi lại certutil cũ làm ghi đè chứng chỉ
+          (Get-Content "D:\srv03rtm\tools\prebuild.cmd") -replace '(?i).*certutil.*', 'rem [Da import cert LocalMachine qua PowerShell]' | Set-Content "D:\srv03rtm\tools\prebuild.cmd"
+
+          Write-Host "Hoan tat va v10a -> va cert -> import LocalMachine! Thumbprint: $($pfxCert.Thumbprint) | Het han: $($pfxCert.NotAfter)"
 
       - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
         shell: cmd
