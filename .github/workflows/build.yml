@@ -84,8 +84,6 @@ jobs:
       - name: 4b. Chạy generate.sh bằng Git Bash gốc
         shell: bash
         continue-on-error: true
-        env:
-          MSYS_NO_PATHCONV: "1"
         run: |
           # Tự động tìm đúng thư mục chứa generate.sh (phòng trường hợp zip có folder bọc ngoài)
           GEN_FILE=$(find /d/temp/certutil -name "generate.sh" | head -n 1)
@@ -103,8 +101,8 @@ jobs:
       - name: 4c. Copy đè chứng chỉ mới & Import vào LocalMachine
         shell: pwsh
         run: |
-          Copy-Item -Path "D:\temp\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
-          Remove-Item "D:\temp\certutil", "D:\temp\srv03rtm.certs" -Recurse -Force
+          Copy-Item -Path "D:\temp\certutil\srv03rtm.certs\*" -Destination "D:\srv03rtm\" -Recurse -Force
+          Remove-Item "D:\temp\certutil", "D:\temp\certutil\srv03rtm.certs" -Recurse -Force
 
           Import-Certificate -FilePath "D:\srv03rtm\tools\testroot.cer" -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
           Import-Certificate -FilePath "D:\srv03rtm\tools\testpca.cer"  -CertStoreLocation "Cert:\LocalMachine\CA"   | Out-Null
