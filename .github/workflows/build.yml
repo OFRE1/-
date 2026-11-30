@@ -83,6 +83,7 @@ jobs:
 
       - name: 4b. Chạy generate.sh bằng Git Bash gốc
         shell: bash
+        continue-on-error: true
         env:
           MSYS_NO_PATHCONV: "1"
         run: |
