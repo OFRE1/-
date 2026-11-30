@@ -114,8 +114,9 @@ jobs:
           $pfxCert = Import-PfxCertificate -FilePath "D:\srv03rtm\tools\driver.pfx" -CertStoreLocation "Cert:\LocalMachine\My" -Password $emptyPwd -Exportable
 
           (Get-Content "D:\srv03rtm\tools\prebuild.cmd") -replace '(?i).*certutil.*', 'rem [Da import cert LocalMachine]' | Set-Content "D:\srv03rtm\tools\prebuild.cmd"
-          Write-Host "Hoan tat import LocalMachine! Thumbprint: $($pfxCert.Thumbprint) | Het han: $($pfxCert.NotAfter)"
-           Het han: $($pfxCert.NotAfter)"
+          Write-Host "Thumbprint: $($pfxCert.Thumbprint)"
+          Write-Host "Het han: $($pfxCert.NotAfter)"
+
 
       - name: 5. Khởi tạo Razzle64 & Biên dịch toàn bộ hệ điều hành
         shell: cmd
