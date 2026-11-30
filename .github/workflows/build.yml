@@ -176,17 +176,18 @@ jobs:
           
           Write-Host "Da khoi phuc gio he thong ve: $(Get-Date)"
 
-      - name: 8. Upload toàn bộ Log lỗi (build.err / postbuild.err)
+      - name: 8. Upload toàn bộ Log lỗi (build.err / build.wrn trong srv03rtm)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: win2003-build-logs
           path: |
-            D:\srv03rtm\build.err
-            D:\srv03rtm\build.wrn
-            D:\binaries.x86fre\build_logs\postbuild.err
+            D:\srv03rtm\**\*.err
+            D:\srv03rtm\**\*.wrn
+            D:\binaries.x86fre\build_logs\*.err
             D:\binaries.x86fre\build_logs\buildname.txt
           retention-days: 5
+
 
       - name: 9. Upload file ISO thành phẩm lên GitHub Artifacts
         if: always()
