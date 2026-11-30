@@ -162,6 +162,20 @@ jobs:
             Write-Error "Khong tim thay file buildname.txt! Chay oscdimg mac dinh."
             cmd /c "D: && cd D:\srv03rtm && call tools\razzle64.cmd free offline && call tools\oscdimg.cmd $sku"
           }
+      - name: Khôi phục giờ thực tế cho máy build GitHub
+        if: always()
+        shell: pwsh
+        run: |
+          # 1. Lấy ngày giờ UTC chuẩn từ header HTTP (không dùng HTTPS để tránh lỗi SSL do lệch năm 2020)
+          $resp = Invoke-WebRequest -Uri "http://msftconnecttest.com" -UseBasicParsing
+          $utcTime = [DateTime]::Parse($resp.Headers["Date"]).ToUniversalTime()
+          
+          # 2. Đặt lại giờ hệ thống và bật lại dịch vụ đồng bộ thời gian Windows
+          Set-Date -Date $utcTime
+          Start-Service w32time -ErrorAction SilentlyContinue
+          w32tm /resync /force -ErrorAction SilentlyContinue
+          
+          Write-Host "Da khoi phuc gio he thong ve: $(Get-Date)"
 
       - name: 8. Upload toàn bộ Log lỗi (build.err / postbuild.err)
         if: always()
