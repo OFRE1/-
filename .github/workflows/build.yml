@@ -126,19 +126,25 @@ jobs:
           start /B powershell -Command "for($i=0;$i -lt 60;$i++){ Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }"
           call tools\razzle64.cmd free offline && call tools\prebuild.cmd && build /cZP -M 4
 
-      - name: 6. Bổ sung file nhị phân thiếu
+      - name: 6. Bổ sung file nhị phân thiếu (chỉ lấy riêng binaries.x86fre từ MISBIN)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "D:\binaries.x86fre"
-          7z x "D:\temp\missing.7z" -o"D:\temp\miss_ext" -y
+          New-Item -ItemType Directory -Force -Path "D:\binaries.x86fre" | Out-Null
+
+          # Chỉ giải nén duy nhất thư mục binaries.x86fre (bỏ qua binaries.x86chk)
+          7z x "D:\temp\missing.7z" "*binaries.x86fre\*" -o"D:\temp\miss_ext" -y
           Remove-Item "D:\temp\missing.7z" -Force
 
-          $missRoot = "D:\temp\miss_ext"
-          if (Test-Path "$missRoot\binaries.x86fre") { $missRoot = "$missRoot\binaries.x86fre" }
-          elseif (Test-Path "$missRoot\x86fre") { $missRoot = "$missRoot\x86fre" }
+          # Tìm đúng đường dẫn thư mục binaries.x86fre vừa giải nén ra
+          $freDir = Get-ChildItem -Path "D:\temp\miss_ext" -Filter "binaries.x86fre" -Directory -Recurse | Select-Object -First 1
+          if (-not $freDir) {
+            Write-Error "Khong tim thay thu muc binaries.x86fre ben trong goi MISBIN!"
+            exit 1
+          }
 
-          Get-ChildItem -Path $missRoot -Recurse -File | ForEach-Object {
-            $relPath = $_.FullName.Substring($missRoot.Length)
+          # Copy bổ sung các file còn thiếu vào D:\binaries.x86fre (KHÔNG ghi đè file đã build như DUser.dll)
+          Get-ChildItem -Path $freDir.FullName -Recurse -File | ForEach-Object {
+            $relPath = $_.FullName.Substring($freDir.FullName.Length)
             $destPath = "D:\binaries.x86fre$relPath"
             if (-not (Test-Path $destPath)) {
               $destDir = Split-Path $destPath -Parent
@@ -146,7 +152,9 @@ jobs:
               Copy-Item $_.FullName -Destination $destPath
             }
           }
+
           Remove-Item "D:\temp\miss_ext" -Recurse -Force
+          Write-Host "Da bo sung xong file thieu tu binaries.x86fre!"
 
       - name: 7. Chạy Postbuild & Xuất file ISO đúng chuẩn buildname
         shell: pwsh
